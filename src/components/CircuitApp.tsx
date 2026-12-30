@@ -1121,14 +1121,14 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                 ) : displayMode === "table" ? (
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden animate-panel">
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
+                      <table className="w-full min-w-[680px] lg:min-w-0 lg:table-fixed text-left text-sm">
                         <thead>
                           <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/50 text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
-                            <th className="py-3 px-4 font-semibold">Event</th>
-                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Prize</th>
-                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Location</th>
-                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Dates</th>
-                            <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Track</th>
+                            <th className="py-3 px-4 font-semibold lg:w-[36%]">Event</th>
+                            <th className="py-3 px-3 font-semibold lg:w-[17%]">Prize</th>
+                            <th className="py-3 px-3 font-semibold lg:w-[19%]">Location</th>
+                            <th className="py-3 px-3 font-semibold lg:w-[16%]">Dates</th>
+                            <th className="py-3 px-3 font-semibold text-right lg:w-[12%]">Track</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)]">
@@ -1139,11 +1139,12 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                 key={ev.id}
                                 className="hover:bg-[var(--surface-subtle)]/40 transition-colors"
                               >
-                                <td className="py-3 px-4 max-w-[300px]">
+                                <td className="py-3 px-4 min-w-0">
                                   <button
                                     type="button"
                                     onClick={() => setSelectedEventId(ev.id)}
-                                    className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug line-clamp-2"
+                                    className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug line-clamp-1 block w-full"
+                                    title={ev.title}
                                   >
                                     {ev.title}
                                   </button>
@@ -1151,21 +1152,26 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                     {CATEGORY_LABELS[ev.category]} · {ev.organizer} · {ev.sourceLabel}
                                   </p>
                                 </td>
-                                <td className="py-3 px-3 font-mono-num text-xs font-medium whitespace-nowrap text-[var(--ink)]">
+                                <td
+                                  className="py-3 px-3 font-mono-num text-xs font-medium text-[var(--ink)] truncate"
+                                  title={ev.prizeDisplay}
+                                >
                                   {ev.prizePoolUsd ? (
                                     <span className="text-[var(--accent)]">{ev.prizeDisplay}</span>
                                   ) : (
                                     <span className="text-[var(--ink-muted)]">{ev.prizeDisplay}</span>
                                   )}
                                 </td>
-                                <td className="py-3 px-3 text-xs whitespace-nowrap text-[var(--ink-secondary)]">
-                                  {ev.city}
-                                  {ev.country !== "Global" ? `, ${ev.country}` : ""}
+                                <td className="py-3 px-3 text-xs text-[var(--ink-secondary)] min-w-0">
+                                  <span className="block truncate" title={`${ev.city}${ev.country !== "Global" ? `, ${ev.country}` : ""}`}>
+                                    {ev.city}
+                                    {ev.country !== "Global" ? `, ${ev.country}` : ""}
+                                  </span>
                                   <span className="block text-[11px] text-[var(--ink-muted)]">
                                     {MODE_LABELS[ev.mode]}
                                   </span>
                                 </td>
-                                <td className="py-3 px-3 font-mono-num text-xs whitespace-nowrap text-[var(--ink-secondary)]">
+                                <td className="py-3 px-3 font-mono-num text-xs text-[var(--ink-secondary)] truncate">
                                   {formatEventDateRange(ev.startDate, ev.endDate, true)}
                                 </td>
                                 <td className="py-3 px-3 text-right whitespace-nowrap">
