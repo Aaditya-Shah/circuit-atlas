@@ -94,6 +94,7 @@ export interface CircuitEvent {
   isLive: boolean;
   url: string;
   imageUrl?: string;
+  organizerLogoUrl?: string;
   summary: string;
   status: EventStatus;
   addedAt: string;

@@ -9,6 +9,7 @@ import {
   Filter,
   GitCompareArrows,
   Globe,
+  ImageDown,
   LayoutGrid,
   Map as MapIcon,
   MapPin,
@@ -49,6 +50,7 @@ import {
   isSafeHttpUrl,
 } from "@/lib/format";
 import { LUMA_CITY_HUBS } from "@/lib/countries";
+import { EventThumbnail, SafeAvatar } from "./SafeMedia";
 import { WorldAtlasMap } from "./WorldAtlasMap";
 import { EventDetailDrawer } from "./EventDetailDrawer";
 import { AddEventModal } from "./AddEventModal";
@@ -73,7 +75,17 @@ interface CircuitAppProps {
   initialData: EventsApiResponse;
 }
 
-type SortKey = "soonest" | "prize" | "deadline" | "city";
+type SortKey =
+  | "soonest"
+  | "prize"
+  | "deadline"
+  | "contacts"
+  | "images"
+  | "city"
+  | "title";
+
+type TimeWindow = "all" | "open" | "30d" | "q1-2027" | "q2-2027" | "h2-2027";
+type ContactScope = "all" | "any-social" | "email";
 
 export function CircuitApp({ initialData }: CircuitAppProps) {
   const [serverEvents, setServerEvents] = useState<CircuitEvent[]>(initialData.events);
@@ -100,8 +112,14 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
   const [sourceFilter, setSourceFilter] = useState<EventSource | "all">("all");
   const [organizerFilter, setOrganizerFilter] = useState("all");
   const [hasPrizeOnly, setHasPrizeOnly] = useState(false);
+  const [minPrize, setMinPrize] = useState(0);
   const [freeOnly, setFreeOnly] = useState(false);
+  const [hasImageOnly, setHasImageOnly] = useState(false);
+  const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
+  const [perkFilter, setPerkFilter] = useState("all");
+  const [contactScope, setContactScope] = useState<ContactScope>("all");
   const [sortBy, setSortBy] = useState<SortKey>("soonest");
+  const [enrichingBatch, setEnrichingBatch] = useState(false);
 
   // Interactive selections
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -284,6 +302,21 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
     return Array.from(s);
   }, [allEvents]);
 
+  const perkOptions = useMemo(() => {
+    const s = new Set<string>();
+    allEvents.forEach((e) => e.perks.forEach((p) => s.add(p)));
+    return Array.from(s).sort();
+  }, [allEvents]);
+
+  const countContacts = (ev: CircuitEvent): number => {
+    let n = 0;
+    if (ev.contactEmail || ev.organizerLinks?.email) n += 2;
+    if (ev.organizerLinks?.linkedin || ev.hosts.some((h) => h.links?.linkedin)) n += 1;
+    if (ev.organizerLinks?.twitter || ev.hosts.some((h) => h.links?.twitter)) n += 1;
+    if (ev.organizerLinks?.website) n += 1;
+    return n;
+  };
+
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = allEvents.filter((ev) => {
@@ -295,9 +328,30 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
       if (sourceFilter !== "all" && ev.source !== sourceFilter) return false;
       if (organizerFilter !== "all" && ev.organizer !== organizerFilter) return false;
       if (hasPrizeOnly && !(ev.prizePoolUsd && ev.prizePoolUsd > 0)) return false;
+      if (minPrize > 0 && (ev.prizePoolUsd || 0) < minPrize) return false;
       if (freeOnly && ev.isFree !== true) return false;
+      if (hasImageOnly && !ev.imageUrl) return false;
+      if (perkFilter !== "all" && !ev.perks.includes(perkFilter)) return false;
+      if (contactScope === "email" && !(ev.contactEmail || ev.organizerLinks?.email)) return false;
+      if (contactScope === "any-social" && countContacts(ev) === 0) return false;
+      if (timeWindow !== "all") {
+        const s = new Date(ev.startDate).getTime();
+        const e = ev.endDate ? new Date(ev.endDate).getTime() : s;
+        if (timeWindow === "open") {
+          const cd = getCountdownLabel(ev.startDate, ev.endDate, nowMs);
+          if (ev.status !== "open" && cd.urgency !== "live" && cd.urgency !== "soon") return false;
+        } else if (timeWindow === "30d") {
+          if (s > nowMs + 30 * 86_400_000 || e < nowMs) return false;
+        } else if (timeWindow === "q1-2027") {
+          if (s < Date.UTC(2027, 0, 1) || s > Date.UTC(2027, 2, 31, 23, 59)) return false;
+        } else if (timeWindow === "q2-2027") {
+          if (s < Date.UTC(2027, 3, 1) || s > Date.UTC(2027, 5, 30, 23, 59)) return false;
+        } else if (timeWindow === "h2-2027") {
+          if (s < Date.UTC(2027, 6, 1) || s > Date.UTC(2027, 11, 31, 23, 59)) return false;
+        }
+      }
       if (q) {
-        const hay = `${ev.title} ${ev.city} ${ev.country} ${ev.region} ${ev.organizer} ${ev.summary} ${ev.tracks.join(" ")} ${ev.hosts.map((h) => h.name).join(" ")}`.toLowerCase();
+        const hay = `${ev.title} ${ev.city} ${ev.country} ${ev.region} ${ev.organizer} ${ev.summary} ${ev.perks.join(" ")} ${ev.tracks.join(" ")} ${ev.hosts.map((h) => h.name).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -305,12 +359,11 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
 
     const sorted = [...list];
     sorted.sort((a, b) => {
-      if (sortBy === "prize") {
-        return (b.prizePoolUsd || 0) - (a.prizePoolUsd || 0);
-      }
-      if (sortBy === "city") {
-        return a.city.localeCompare(b.city);
-      }
+      if (sortBy === "prize") return (b.prizePoolUsd || 0) - (a.prizePoolUsd || 0);
+      if (sortBy === "contacts") return countContacts(b) - countContacts(a);
+      if (sortBy === "images") return (b.imageUrl ? 1 : 0) - (a.imageUrl ? 1 : 0);
+      if (sortBy === "title") return a.title.localeCompare(b.title);
+      if (sortBy === "city") return a.city.localeCompare(b.city);
       if (sortBy === "deadline") {
         const da = new Date(a.registrationDeadline || a.endDate || a.startDate).getTime();
         const db = new Date(b.registrationDeadline || b.endDate || b.startDate).getTime();
@@ -330,8 +383,14 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
     sourceFilter,
     organizerFilter,
     hasPrizeOnly,
+    minPrize,
     freeOnly,
+    hasImageOnly,
+    timeWindow,
+    perkFilter,
+    contactScope,
     sortBy,
+    nowMs,
   ]);
 
   // Honest real-time summary computed strictly from actual records
@@ -363,7 +422,12 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
     if (sourceFilter !== "all") n++;
     if (organizerFilter !== "all") n++;
     if (hasPrizeOnly) n++;
+    if (minPrize > 0) n++;
     if (freeOnly) n++;
+    if (hasImageOnly) n++;
+    if (timeWindow !== "all") n++;
+    if (perkFilter !== "all") n++;
+    if (contactScope !== "all") n++;
     return n;
   }, [
     category,
@@ -374,7 +438,12 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
     sourceFilter,
     organizerFilter,
     hasPrizeOnly,
+    minPrize,
     freeOnly,
+    hasImageOnly,
+    timeWindow,
+    perkFilter,
+    contactScope,
   ]);
 
   const resetFilters = () => {
@@ -387,9 +456,65 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
     setSourceFilter("all");
     setOrganizerFilter("all");
     setHasPrizeOnly(false);
+    setMinPrize(0);
     setFreeOnly(false);
+    setHasImageOnly(false);
+    setTimeWindow("all");
+    setPerkFilter("all");
+    setContactScope("all");
     setSortBy("soonest");
   };
+
+  const handleEnrichEvent = useCallback((eventId: string, patch: Partial<CircuitEvent>) => {
+    setServerEvents((prev) =>
+      prev.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev))
+    );
+    setCustomEvents((prev) =>
+      prev.map((ev) => (ev.id === eventId ? { ...ev, ...patch } : ev))
+    );
+  }, []);
+
+  const handleExtractMissingCovers = useCallback(async () => {
+    const missing = filteredEvents.filter((e) => !e.imageUrl).slice(0, 8);
+    if (missing.length === 0) {
+      showToast("All visible events already have cover thumbnails.");
+      return;
+    }
+    setEnrichingBatch(true);
+    let updated = 0;
+    try {
+      const results = await Promise.allSettled(
+        missing.map(async (ev) => {
+          const res = await fetch(`/api/extract?url=${encodeURIComponent(ev.url)}`);
+          const data = (await res.json()) as {
+            imageUrl?: string | null;
+            logoUrl?: string | null;
+            email?: string | null;
+            perks?: string[];
+          };
+          const patch: Partial<CircuitEvent> = {};
+          if (data.imageUrl) patch.imageUrl = data.imageUrl;
+          if (data.logoUrl && !ev.organizerLogoUrl) patch.organizerLogoUrl = data.logoUrl;
+          if (data.email && !ev.contactEmail) patch.contactEmail = data.email;
+          if (data.perks && data.perks.length > 0) {
+            patch.perks = Array.from(new Set([...ev.perks, ...data.perks]));
+          }
+          if (Object.keys(patch).length > 0) {
+            handleEnrichEvent(ev.id, patch);
+            if (data.imageUrl) updated += 1;
+          }
+        })
+      );
+      void results;
+      showToast(
+        updated > 0
+          ? `Extracted ${updated} live cover image${updated === 1 ? "" : "s"} & logos.`
+          : "Checked visible sites; some blocked automated image extraction."
+      );
+    } finally {
+      setEnrichingBatch(false);
+    }
+  }, [filteredEvents, handleEnrichEvent, showToast]);
 
   // Featured flagship + closing-soon strip (breaks uniform card grid!)
   const showSpotlight =
@@ -661,6 +786,78 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
         </div>
 
         <div>
+          <label htmlFor="filter-time" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+            Time Window
+          </label>
+          <select
+            id="filter-time"
+            value={timeWindow}
+            onChange={(e) => setTimeWindow(e.target.value as TimeWindow)}
+            className="w-full min-h-[42px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+          >
+            <option value="all">All dates</option>
+            <option value="open">Open / Soon</option>
+            <option value="30d">Next 30 days</option>
+            <option value="q1-2027">Q1 2027 (Jan-Mar)</option>
+            <option value="q2-2027">Q2 2027 (Apr-Jun)</option>
+            <option value="h2-2027">H2 2027 (Jul-Dec)</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="filter-prize" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+            Minimum Prize
+          </label>
+          <select
+            id="filter-prize"
+            value={minPrize}
+            onChange={(e) => setMinPrize(Number(e.target.value))}
+            className="w-full min-h-[42px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+          >
+            <option value={0}>Any prize</option>
+            <option value={5000}>$5,000+</option>
+            <option value={15000}>$15,000+</option>
+            <option value={50000}>$50,000+</option>
+            <option value={100000}>$100,000+</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="filter-perk" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+            Perks & Swag
+          </label>
+          <select
+            id="filter-perk"
+            value={perkFilter}
+            onChange={(e) => setPerkFilter(e.target.value)}
+            className="w-full min-h-[42px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+          >
+            <option value="all">All perks</option>
+            {perkOptions.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="filter-contact" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+            Organizer Contact
+          </label>
+          <select
+            id="filter-contact"
+            value={contactScope}
+            onChange={(e) => setContactScope(e.target.value as ContactScope)}
+            className="w-full min-h-[42px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+          >
+            <option value="all">Any contact</option>
+            <option value="any-social">Has Email / LinkedIn / X</option>
+            <option value="email">Has public email</option>
+          </select>
+        </div>
+
+        <div>
           <label htmlFor="filter-sort" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
             Sort By
           </label>
@@ -673,7 +870,10 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
             <option value="soonest">Soonest first</option>
             <option value="prize">Highest prize pool</option>
             <option value="deadline">Closing deadline</option>
+            <option value="contacts">Most contacts / DM links</option>
+            <option value="images">Has cover image first</option>
             <option value="city">City (A to Z)</option>
+            <option value="title">Title (A to Z)</option>
           </select>
         </div>
       </div>
@@ -696,6 +896,15 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
             className="h-4 w-4 accent-[var(--accent)]"
           />
           Free entry only
+        </label>
+        <label className="flex items-center gap-2.5 text-sm text-[var(--ink)] py-1">
+          <input
+            type="checkbox"
+            checked={hasImageOnly}
+            onChange={(e) => setHasImageOnly(e.target.checked)}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+          Has cover image only
         </label>
       </div>
 
@@ -1127,16 +1336,104 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                       </button>
                     )}
                   </span>
-                  {activeFilterCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={resetFilters}
-                      className="text-[var(--accent)] hover:underline font-medium"
+                      disabled={enrichingBatch}
+                      onClick={handleExtractMissingCovers}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                      title="Extract cover images, logos, emails, and perk signals from visible event websites"
                     >
-                      Clear all filters
+                      <ImageDown className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                      {enrichingBatch ? "Extracting..." : "Extract covers"}
                     </button>
-                  )}
+                    <label className="inline-flex items-center gap-1.5">
+                      <span className="sr-only">Sort events</span>
+                      <select
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as SortKey)}
+                        className="min-h-[34px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)]"
+                      >
+                        <option value="soonest">Sort: Soonest</option>
+                        <option value="prize">Sort: Highest Prize</option>
+                        <option value="deadline">Sort: Deadline</option>
+                        <option value="contacts">Sort: Most Contacts</option>
+                        <option value="images">Sort: Has Image</option>
+                        <option value="city">Sort: City</option>
+                        <option value="title">Sort: Title</option>
+                      </select>
+                    </label>
+                  </div>
                 </div>
+
+                {/* Active filter chips bar */}
+                {activeFilterCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {category !== "all" && (
+                      <button type="button" onClick={() => setCategory("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {CATEGORY_LABELS[category]} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {mode !== "all" && (
+                      <button type="button" onClick={() => setMode("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {MODE_LABELS[mode]} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {region !== "all" && (
+                      <button type="button" onClick={() => { setRegion("all"); setCountry("all"); setCity("all"); }} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {region} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {country !== "all" && (
+                      <button type="button" onClick={() => { setCountry("all"); setCity("all"); }} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {country} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {city !== "all" && (
+                      <button type="button" onClick={() => setCity("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {city} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {timeWindow !== "all" && (
+                      <button type="button" onClick={() => setTimeWindow("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {timeWindow} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {minPrize > 0 && (
+                      <button type="button" onClick={() => setMinPrize(0)} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {formatUsd(minPrize)}+ <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {perkFilter !== "all" && (
+                      <button type="button" onClick={() => setPerkFilter("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {perkFilter} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {contactScope !== "all" && (
+                      <button type="button" onClick={() => setContactScope("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {contactScope === "email" ? "Has email" : "Has contact"} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {hasImageOnly && (
+                      <button type="button" onClick={() => setHasImageOnly(false)} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        Has image <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {sourceFilter !== "all" && (
+                      <button type="button" onClick={() => setSourceFilter("all")} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        {SOURCE_LABELS[sourceFilter]} <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {freeOnly && (
+                      <button type="button" onClick={() => setFreeOnly(false)} className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-medium text-[var(--accent)]">
+                        Free only <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button type="button" onClick={resetFilters} className="ml-1 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] underline">
+                      Clear all
+                    </button>
+                  </div>
+                )}
 
                 {displayMode === "map" && (
                   <WorldAtlasMap
@@ -1201,17 +1498,27 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                 className="hover:bg-[var(--surface-subtle)]/40 transition-colors"
                               >
                                 <td className="py-3 px-4 min-w-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedEventId(ev.id)}
-                                    className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug line-clamp-1 block w-full"
-                                    title={ev.title}
-                                  >
-                                    {ev.title}
-                                  </button>
-                                  <p className="text-xs text-[var(--ink-muted)] mt-0.5 truncate">
-                                    {CATEGORY_LABELS[ev.category]} · {ev.organizer} · {ev.sourceLabel}
-                                  </p>
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <SafeAvatar
+                                      src={ev.organizerLogoUrl || ev.imageUrl}
+                                      alt={ev.organizer}
+                                      size={30}
+                                      rounded="md"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedEventId(ev.id)}
+                                        className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug line-clamp-1 block w-full"
+                                        title={ev.title}
+                                      >
+                                        {ev.title}
+                                      </button>
+                                      <p className="text-xs text-[var(--ink-muted)] mt-0.5 truncate">
+                                        {CATEGORY_LABELS[ev.category]} · {ev.organizer} · {ev.sourceLabel}
+                                      </p>
+                                    </div>
+                                  </div>
                                 </td>
                                 <td
                                   className="py-3 px-3 font-mono-num text-xs font-medium text-[var(--ink)] truncate"
@@ -1394,135 +1701,155 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                       </div>
                     )}
 
-                    {/* Clean editorial event grid */}
+                    {/* Clean editorial event grid with real thumbnails & organizer logos */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {mainFeedEvents.map((ev) => {
+                      {mainFeedEvents.map((ev, idx) => {
                         const cd = getCountdownLabel(ev.startDate, ev.endDate, nowMs);
                         const saved = tracked[ev.id];
                         const safeUrl = isSafeHttpUrl(ev.url) ? ev.url : "#";
                         return (
                           <article
                             key={ev.id}
-                            className="group rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 flex flex-col justify-between hover:border-[var(--border-strong)] transition-colors"
+                            className="group rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden flex flex-col justify-between hover:border-[var(--border-strong)] transition-colors"
                           >
-                            <div>
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                  <span className="font-medium text-[var(--accent)]">
-                                    {CATEGORY_LABELS[ev.category]}
-                                  </span>
-                                  <span className="text-[var(--ink-muted)]">/</span>
-                                  <span
-                                    style={{
-                                      color:
-                                        cd.urgency === "live"
-                                          ? "var(--status-live)"
-                                          : cd.urgency === "soon"
-                                            ? "var(--status-soon)"
-                                            : "var(--ink-muted)",
-                                    }}
-                                  >
-                                    {cd.text}
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateStage(ev.id, saved ? null : "watching")
-                                  }
-                                  aria-label={saved ? `Untrack ${ev.title}` : `Save ${ev.title}`}
-                                  className={`shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
-                                    saved
-                                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                                      : "border-transparent text-[var(--ink-muted)] hover:border-[var(--border)] hover:text-[var(--ink)]"
-                                  }`}
-                                >
-                                  <Bookmark
-                                    className="w-4 h-4"
-                                    fill={saved ? "currentColor" : "none"}
-                                    aria-hidden="true"
-                                  />
-                                </button>
-                              </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEventId(ev.id)}
+                              className="block w-full text-left"
+                              aria-label={`Open details for ${ev.title}`}
+                            >
+                              <EventThumbnail
+                                imageUrl={ev.imageUrl}
+                                organizerLogoUrl={ev.organizerLogoUrl}
+                                title={ev.title}
+                                organizer={ev.organizer}
+                                city={ev.city}
+                                country={ev.country}
+                                category={ev.category}
+                                priority={idx < 2}
+                              />
+                            </button>
 
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEventId(ev.id)}
-                                className="mt-2 text-left block w-full"
-                              >
-                                <h3 className="text-lg font-semibold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors leading-snug">
-                                  {ev.title}
-                                </h3>
-                              </button>
-
-                              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--ink-secondary)]">
-                                <span className="inline-flex items-center gap-1">
-                                  {ev.mode === "virtual" ? (
-                                    <Globe className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                                  ) : (
-                                    <MapPin className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                                  )}
-                                  {ev.city}
-                                  {ev.country !== "Global" ? `, ${ev.country}` : ""} ({MODE_LABELS[ev.mode]})
-                                </span>
-                                <span className="font-mono-num">
-                                  {formatEventDateRange(ev.startDate, ev.endDate)}
-                                </span>
-                              </div>
-
-                              <div className="mt-3 flex flex-wrap gap-1.5">
-                                {ev.tracks.slice(0, 3).map((t) => (
-                                  <span
-                                    key={t}
-                                    className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]"
-                                  >
-                                    {t}
-                                  </span>
-                                ))}
-                                {ev.perks
-                                  .filter((p) => p !== "Free Entry")
-                                  .slice(0, 1)
-                                  .map((p) => (
-                                    <span
-                                      key={p}
-                                      className="rounded-md border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
-                                    >
-                                      {p}
+                            <div className="p-4 flex flex-col flex-1 justify-between">
+                              <div>
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="font-medium text-[var(--accent)]">
+                                      {CATEGORY_LABELS[ev.category]}
                                     </span>
-                                  ))}
-                              </div>
-                            </div>
+                                    <span className="text-[var(--ink-muted)]">/</span>
+                                    <span
+                                      style={{
+                                        color:
+                                          cd.urgency === "live"
+                                            ? "var(--status-live)"
+                                            : cd.urgency === "soon"
+                                              ? "var(--status-soon)"
+                                              : "var(--ink-muted)",
+                                      }}
+                                    >
+                                      {cd.text}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateStage(ev.id, saved ? null : "watching")
+                                    }
+                                    aria-label={saved ? `Untrack ${ev.title}` : `Save ${ev.title}`}
+                                    className={`shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+                                      saved
+                                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                        : "border-transparent text-[var(--ink-muted)] hover:border-[var(--border)] hover:text-[var(--ink)]"
+                                    }`}
+                                  >
+                                    <Bookmark
+                                      className="w-4 h-4"
+                                      fill={saved ? "currentColor" : "none"}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
 
-                            <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <span className="block text-[11px] text-[var(--ink-muted)] truncate">
-                                  {ev.organizer} · {ev.sourceLabel}
-                                </span>
-                                <span className="font-mono-num text-xs font-semibold text-[var(--ink)]">
-                                  {ev.prizePoolUsd ? (
-                                    <span className="text-[var(--accent)]">{ev.prizeDisplay}</span>
-                                  ) : (
-                                    ev.prizeDisplay
-                                  )}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <a
-                                  href={safeUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Open official page for ${ev.title}`}
-                                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                                </a>
                                 <button
                                   type="button"
                                   onClick={() => setSelectedEventId(ev.id)}
-                                  className="min-h-[36px] rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                                  className="mt-1.5 text-left block w-full"
                                 >
-                                  Details
+                                  <h3 className="text-base font-semibold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors leading-snug line-clamp-2">
+                                    {ev.title}
+                                  </h3>
                                 </button>
+
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-secondary)]">
+                                  <span className="inline-flex items-center gap-1">
+                                    {ev.mode === "virtual" ? (
+                                      <Globe className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                                    ) : (
+                                      <MapPin className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                                    )}
+                                    {ev.city}
+                                    {ev.country !== "Global" ? `, ${ev.country}` : ""} ({MODE_LABELS[ev.mode]})
+                                  </span>
+                                  <span className="font-mono-num">
+                                    {formatEventDateRange(ev.startDate, ev.endDate)}
+                                  </span>
+                                </div>
+
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                  {ev.tracks.slice(0, 3).map((t) => (
+                                    <span
+                                      key={t}
+                                      className="rounded-md bg-[var(--surface-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]"
+                                    >
+                                      {t}
+                                    </span>
+                                  ))}
+                                  {ev.perks
+                                    .filter((p) => p !== "Free Entry")
+                                    .slice(0, 1)
+                                    .map((p) => (
+                                      <span
+                                        key={p}
+                                        className="rounded-md border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                                      >
+                                        {p}
+                                      </span>
+                                    ))}
+                                </div>
+                              </div>
+
+                              <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <span className="block text-[11px] text-[var(--ink-muted)] truncate">
+                                    {ev.sourceLabel}
+                                  </span>
+                                  <span className="font-mono-num text-xs font-semibold text-[var(--ink)]">
+                                    {ev.prizePoolUsd ? (
+                                      <span className="text-[var(--accent)]">{ev.prizeDisplay}</span>
+                                    ) : (
+                                      ev.prizeDisplay
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Open official page for ${ev.title}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEventId(ev.id)}
+                                    className="min-h-[36px] rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                                  >
+                                    Details
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           </article>
@@ -1645,6 +1972,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
           setView("atlas");
           setOrganizerFilter(org);
         }}
+        onEnrichEvent={handleEnrichEvent}
       />
 
       <AddEventModal

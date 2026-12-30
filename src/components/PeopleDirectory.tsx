@@ -24,14 +24,7 @@ interface OrgProfile {
 
 type ContactFilter = "all" | "email" | "linkedin" | "twitter" | "website";
 
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || "")
-    .join("");
-}
+import { SafeAvatar } from "./SafeMedia";
 
 export function PeopleDirectory({ events, onSelectEvent }: PeopleDirectoryProps) {
   const [search, setSearch] = useState("");
@@ -212,22 +205,7 @@ export function PeopleDirectory({ events, onSelectEvent }: PeopleDirectoryProps)
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start gap-3">
-                    {p.avatarUrl ? (
-                      <img
-                        src={p.avatarUrl}
-                        alt={p.name}
-                        width={40}
-                        height={40}
-                        className="h-10 w-10 rounded-full object-cover border border-[var(--border)] shrink-0"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-xs font-semibold text-[var(--ink)] shrink-0"
-                      >
-                        {getInitials(p.name)}
-                      </span>
-                    )}
+                    <SafeAvatar src={p.avatarUrl} alt={p.name} size={40} />
                     <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-semibold text-[var(--ink)] truncate">{p.name}</h3>
                       <p className="text-xs text-[var(--ink-muted)] line-clamp-1">

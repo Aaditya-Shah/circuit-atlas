@@ -1732,7 +1732,17 @@ function deriveDirectoryPerks(ev: Omit<CircuitEvent, "perks" | "swagInfo">): {
   return { perks, swagInfo };
 }
 
-export const DIRECTORY_EVENTS: CircuitEvent[] = BASE_DIRECTORY.map((ev) => ({
-  ...ev,
-  ...deriveDirectoryPerks(ev),
-}));
+export const DIRECTORY_EVENTS: CircuitEvent[] = BASE_DIRECTORY.map((ev) => {
+  let organizerLogoUrl: string | undefined;
+  try {
+    const u = new URL(ev.url);
+    organizerLogoUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(u.hostname)}&sz=128`;
+  } catch {
+    organizerLogoUrl = undefined;
+  }
+  return {
+    ...ev,
+    organizerLogoUrl,
+    ...deriveDirectoryPerks(ev),
+  };
+});

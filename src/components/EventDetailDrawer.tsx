@@ -10,6 +10,8 @@ import {
   Gift,
   GitCompareArrows,
   Globe,
+  ImageDown,
+  Loader2,
   Mail,
   MapPin,
   MessageSquare,
@@ -48,6 +50,7 @@ interface EventDetailDrawerProps {
   onToggleChecklist: (eventId: string, key: keyof TrackedChecklist) => void;
   onToggleCompare: (eventId: string) => void;
   onFilterOrganizer: (org: string) => void;
+  onEnrichEvent: (eventId: string, patch: Partial<CircuitEvent>) => void;
 }
 
 const CHECKLIST_ITEMS: { key: keyof TrackedChecklist; label: string }[] = [
@@ -118,14 +121,7 @@ function ContactButtons({
   );
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || "")
-    .join("");
-}
+import { EventThumbnail, SafeAvatar } from "./SafeMedia";
 
 export function EventDetailDrawer({
   event,
@@ -137,9 +133,65 @@ export function EventDetailDrawer({
   onToggleChecklist,
   onToggleCompare,
   onFilterOrganizer,
+  onEnrichEvent,
 }: EventDetailDrawerProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractStatus, setExtractStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setExtractStatus(null);
+  }, [event?.id]);
+
+  const handleExtractLive = async () => {
+    if (!event) return;
+    setExtracting(true);
+    setExtractStatus(null);
+    try {
+      const res = await fetch(`/api/extract?url=${encodeURIComponent(event.url)}`);
+      const data = (await res.json()) as {
+        imageUrl?: string | null;
+        logoUrl?: string | null;
+        email?: string | null;
+        twitter?: string | null;
+        description?: string | null;
+        perks?: string[];
+        error?: string;
+      };
+      const patch: Partial<CircuitEvent> = {};
+      if (data.imageUrl) patch.imageUrl = data.imageUrl;
+      if (data.logoUrl) patch.organizerLogoUrl = data.logoUrl;
+      if (data.email && !event.contactEmail) patch.contactEmail = data.email;
+      if (data.twitter && !event.organizerLinks?.twitter) {
+        patch.organizerLinks = { ...(event.organizerLinks || {}), twitter: data.twitter };
+      }
+      if (data.perks && data.perks.length > 0) {
+        patch.perks = Array.from(new Set([...event.perks, ...data.perks]));
+        patch.swagInfo = `Extracted from official page: ${data.perks.join(", ")}.`;
+      }
+      if (Object.keys(patch).length > 0) {
+        onEnrichEvent(event.id, patch);
+        setExtractStatus(
+          `Extracted: ${[
+            data.imageUrl ? "cover image" : null,
+            data.logoUrl ? "logo" : null,
+            data.email ? "email" : null,
+            data.twitter ? "X handle" : null,
+            data.perks?.length ? `${data.perks.length} perk signals` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}.`
+        );
+      } else {
+        setExtractStatus(data.error || "No additional metadata found on that page.");
+      }
+    } catch {
+      setExtractStatus("Could not reach extractor right now.");
+    } finally {
+      setExtracting(false);
+    }
+  };
 
   useEffect(() => {
     if (!event) return;
@@ -224,6 +276,19 @@ export function EventDetailDrawer({
         </div>
 
         <div className="p-5 sm:p-6 space-y-6 flex-1">
+          <div className="-mx-5 -mt-5 sm:-mx-6 sm:-mt-6">
+            <EventThumbnail
+              imageUrl={event.imageUrl}
+              organizerLogoUrl={event.organizerLogoUrl}
+              title={event.title}
+              organizer={event.organizer}
+              city={event.city}
+              country={event.country}
+              category={event.category}
+              priority
+            />
+          </div>
+
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <span
@@ -326,7 +391,25 @@ export function EventDetailDrawer({
               )}
               {copiedUrl ? "Copied" : "Copy URL"}
             </button>
+            <button
+              type="button"
+              disabled={extracting}
+              onClick={handleExtractLive}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border)] px-3.5 text-sm font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            >
+              {extracting ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImageDown className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+              )}
+              {extracting ? "Extracting..." : "Extract image & info"}
+            </button>
           </div>
+          {extractStatus && (
+            <p className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
+              {extractStatus}
+            </p>
+          )}
 
           {/* 1-Click Organizer Outreach */}
           <section className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 space-y-3">
@@ -481,22 +564,7 @@ export function EventDetailDrawer({
                     className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 space-y-2"
                   >
                     <div className="flex items-center gap-3">
-                      {host.avatarUrl ? (
-                        <img
-                          src={host.avatarUrl}
-                          alt={host.name}
-                          width={36}
-                          height={36}
-                          className="h-9 w-9 rounded-full object-cover border border-[var(--border)] shrink-0"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-xs font-semibold text-[var(--ink)] shrink-0"
-                        >
-                          {getInitials(host.name)}
-                        </span>
-                      )}
+                      <SafeAvatar src={host.avatarUrl} alt={host.name} size={36} />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-[var(--ink)] truncate">{host.name}</p>
                         <p className="text-xs text-[var(--ink-muted)] truncate">

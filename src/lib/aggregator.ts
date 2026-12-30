@@ -168,6 +168,8 @@ interface LumaEntry {
   calendar?: {
     name?: string;
     slug?: string;
+    avatar_url?: string | null;
+    cover_image_url?: string | null;
     website?: string | null;
     twitter_handle?: string | null;
     instagram_handle?: string | null;
@@ -353,7 +355,8 @@ function mapLumaEntry(raw: LumaEntry, hub: CityHub, checkedAt: string): CircuitE
     sourceLabel: "Live: Luma",
     isLive: true,
     url: fullUrl,
-    imageUrl: ev.cover_url || raw.cover_url || undefined,
+    imageUrl: ev.cover_url || raw.cover_url || cal?.cover_image_url || undefined,
+    organizerLogoUrl: cal?.avatar_url || hosts[0]?.avatarUrl || undefined,
     summary: calDesc
       ? `${calDesc.slice(0, 260)}${calDesc.length > 260 ? "..." : ""}`
       : `Live public Luma event in ${cityName}${
@@ -544,8 +547,17 @@ async function fetchDevpostEvents(): Promise<{ events: CircuitEvent[]; health: S
         const img = h.thumbnail_url
           ? h.thumbnail_url.startsWith("//")
             ? `https:${h.thumbnail_url}`
-            : h.thumbnail_url
+            : h.thumbnail_url.startsWith("http")
+              ? h.thumbnail_url
+              : undefined
           : undefined;
+        let organizerLogoUrl: string | undefined;
+        try {
+          const u = new URL(h.url as string);
+          organizerLogoUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(u.hostname)}&sz=128`;
+        } catch {
+          organizerLogoUrl = undefined;
+        }
         const perksInfo = inferPerksAndSwag(
           `${h.title || ""} ${themes.join(" ")}`,
           true,
@@ -589,6 +601,7 @@ async function fetchDevpostEvents(): Promise<{ events: CircuitEvent[]; health: S
           isLive: true,
           url: h.url as string,
           imageUrl: img,
+          organizerLogoUrl,
           summary: `Live hackathon indexed from Devpost (${h.submission_period_dates || "Dates on site"}). Organized by ${org}.`,
           status: h.open_state === "open" ? "open" : "upcoming",
           addedAt: checkedAt.slice(0, 10),
