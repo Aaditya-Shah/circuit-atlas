@@ -194,6 +194,12 @@ export async function POST(req: Request) {
 
     const src = detectSource(target.hostname);
     const imageUrl = extractMeta(html, "og:image");
+    const mailtoMatch = html.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+    const contactEmail = mailtoMatch?.[1]?.toLowerCase();
+    const twitterCreator = extractMeta(html, "twitter:creator");
+    const twitter = twitterCreator
+      ? `https://x.com/${twitterCreator.replace(/^@/, "")}`
+      : undefined;
 
     return NextResponse.json({
       draft: {
@@ -208,6 +214,9 @@ export async function POST(req: Request) {
         city,
         venue: typeof locationObj?.name === "string" ? locationObj.name : undefined,
         organizer,
+        contactEmail,
+        organizerLinks:
+          contactEmail || twitter ? { email: contactEmail, twitter, website: target.toString() } : undefined,
         source: src.source,
         sourceLabel: src.label,
         url: target.toString(),

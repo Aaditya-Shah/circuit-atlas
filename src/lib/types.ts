@@ -37,10 +37,24 @@ export type TrackerStage =
   | "submitted"
   | "attended";
 
+export interface ContactLinks {
+  email?: string;
+  website?: string;
+  twitter?: string;
+  linkedin?: string;
+  instagram?: string;
+  youtube?: string;
+  lumaProfile?: string;
+  calendarUrl?: string;
+}
+
 export interface EventHost {
   name: string;
   role: string;
   org?: string;
+  avatarUrl?: string;
+  bio?: string;
+  links?: ContactLinks;
 }
 
 export interface CircuitEvent {
@@ -53,6 +67,7 @@ export interface CircuitEvent {
   countryCode: string; // ISO 3166-1 numeric (3-digit string) for world-atlas or "GLB"
   city: string;
   venue?: string;
+  fullAddress?: string;
   lat?: number;
   lng?: number;
   startDate: string;
@@ -63,7 +78,14 @@ export interface CircuitEvent {
   prizeDisplay: string;
   isFree: boolean | null;
   priceDisplay?: string;
+  requireApproval?: boolean;
+  perks: string[];
+  swagInfo: string;
+  eligibility?: string;
+  teamSize?: string;
   organizer: string;
+  organizerLinks?: ContactLinks;
+  contactEmail?: string;
   hosts: EventHost[];
   tracks: string[];
   audience: string[];

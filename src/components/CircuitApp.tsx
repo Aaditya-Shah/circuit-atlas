@@ -48,6 +48,7 @@ import {
   getCountdownLabel,
   isSafeHttpUrl,
 } from "@/lib/format";
+import { LUMA_CITY_HUBS } from "@/lib/countries";
 import { WorldAtlasMap } from "./WorldAtlasMap";
 import { EventDetailDrawer } from "./EventDetailDrawer";
 import { AddEventModal } from "./AddEventModal";
@@ -80,6 +81,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
   const [sources, setSources] = useState<SourceHealth[]>(initialData.sources);
   const [syncedAt, setSyncedAt] = useState<string>(initialData.syncedAt);
   const [syncing, setSyncing] = useState(false);
+  const [loadingCitySlug, setLoadingCitySlug] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [showSources, setShowSources] = useState(false);
 
@@ -199,6 +201,43 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
       setSyncing(false);
     }
   }, [showToast]);
+
+  const handleLoadLiveCity = useCallback(
+    async (slug: string) => {
+      if (!slug) return;
+      const hub = LUMA_CITY_HUBS.find((h) => h.slug === slug);
+      if (!hub) return;
+      setLoadingCitySlug(slug);
+      try {
+        const res = await fetch(`/api/city?slug=${encodeURIComponent(slug)}`);
+        const data = (await res.json()) as { events?: CircuitEvent[]; error?: string };
+        if (!res.ok || !Array.isArray(data.events)) {
+          showToast(data.error || `Could not load ${hub.city} live feed.`);
+          return;
+        }
+        setServerEvents((prev) => {
+          const seen = new Set(prev.map((e) => e.id));
+          const merged = [...prev];
+          for (const ev of data.events || []) {
+            if (!seen.has(ev.id)) {
+              seen.add(ev.id);
+              merged.push(ev);
+            }
+          }
+          return merged;
+        });
+        setRegion(hub.region);
+        setCountry(hub.country);
+        setCity(hub.city);
+        showToast(`Loaded ${data.events.length} live events in ${hub.city}.`);
+      } catch {
+        showToast(`Network error loading ${hub.city}.`);
+      } finally {
+        setLoadingCitySlug(null);
+      }
+    },
+    [showToast]
+  );
 
   const allEvents = useMemo(() => {
     const seen = new Set<string>();
@@ -658,6 +697,28 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
           />
           Free entry only
         </label>
+      </div>
+
+      <div className="pt-3 border-t border-[var(--border)]">
+        <label htmlFor="live-city-loader" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+          Load live Luma city (38 hubs)
+        </label>
+        <select
+          id="live-city-loader"
+          value={loadingCitySlug || ""}
+          disabled={Boolean(loadingCitySlug)}
+          onChange={(e) => handleLoadLiveCity(e.target.value)}
+          className="w-full min-h-[40px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--ink)]"
+        >
+          <option value="">
+            {loadingCitySlug ? "Loading live feed..." : "Pick any global city..."}
+          </option>
+          {LUMA_CITY_HUBS.map((h) => (
+            <option key={h.slug} value={h.slug}>
+              {h.city}, {h.country}
+            </option>
+          ))}
+        </select>
       </div>
 
       {organizerFilter !== "all" && (
@@ -1418,6 +1479,17 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                     {t}
                                   </span>
                                 ))}
+                                {ev.perks
+                                  .filter((p) => p !== "Free Entry")
+                                  .slice(0, 1)
+                                  .map((p) => (
+                                    <span
+                                      key={p}
+                                      className="rounded-md border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                                    >
+                                      {p}
+                                    </span>
+                                  ))}
                               </div>
                             </div>
 

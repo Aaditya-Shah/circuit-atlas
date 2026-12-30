@@ -30,6 +30,8 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
   const [prizeUsd, setPrizeUsd] = useState("");
   const [prizeDisplay, setPrizeDisplay] = useState("");
   const [organizer, setOrganizer] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [swagInfo, setSwagInfo] = useState("");
   const [url, setUrl] = useState("");
   const [tracks, setTracks] = useState("AI, Startups");
   const [summary, setSummary] = useState("");
@@ -59,6 +61,8 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
     setPrizeUsd("");
     setPrizeDisplay("");
     setOrganizer("");
+    setContactEmail("");
+    setSwagInfo("");
     setUrl("");
     setSummary("");
     setSource("manual");
@@ -95,6 +99,7 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
           city: string;
           venue?: string;
           organizer: string;
+          contactEmail?: string;
           source: EventSource;
           sourceLabel: string;
           url: string;
@@ -115,6 +120,7 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
       setCity(d.city);
       setVenue(d.venue || "");
       setOrganizer(d.organizer);
+      if (d.contactEmail) setContactEmail(d.contactEmail);
       setSource(d.source);
       setSourceLabel(d.sourceLabel);
       setUrl(d.url);
@@ -165,7 +171,14 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
         (validPrize != null ? `$${validPrize.toLocaleString("en-US")}` : "TBA"),
       isFree: null,
       priceDisplay: "See official page",
+      perks: [],
+      swagInfo: swagInfo.trim() || "Check official event page for swag, meals, and perks.",
       organizer: organizer.trim() || "Community Organizer",
+      contactEmail: contactEmail.trim() || undefined,
+      organizerLinks:
+        contactEmail.trim()
+          ? { email: contactEmail.trim(), website: url.trim() }
+          : { website: url.trim() },
       hosts: [{ name: organizer.trim() || "Community Organizer", role: "Organizer" }],
       tracks: tracks
         .split(",")
@@ -484,6 +497,35 @@ export function AddEventModal({ open, onClose, onAddEvent }: AddEventModalProps)
                   placeholder="AI, Web3, Fintech"
                   className="w-full min-h-[44px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--ink)]"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ev-email" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+                    Contact Email (optional)
+                  </label>
+                  <input
+                    id="ev-email"
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => setContactEmail(e.target.value)}
+                    placeholder="team@organizer.com"
+                    className="w-full min-h-[44px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--ink)]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ev-swag" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1">
+                    Swag / Perks (optional)
+                  </label>
+                  <input
+                    id="ev-swag"
+                    type="text"
+                    value={swagInfo}
+                    onChange={(e) => setSwagInfo(e.target.value)}
+                    placeholder="e.g. Meals, travel grants, API credits"
+                    className="w-full min-h-[44px] rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--ink)]"
+                  />
+                </div>
               </div>
 
               <div>
