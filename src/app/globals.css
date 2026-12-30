@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface-subtle: #ece8e0;
+  --border: #d9d4c9;
+  --border-strong: #bdb6a7;
+  --ink: #141413;
+  --ink-secondary: #534f48;
+  --ink-muted: #656057;
+  --accent: #c8431f;
+  --accent-hover: #a63517;
+  --accent-soft: rgba(200, 67, 31, 0.1);
+  --accent-ink: #ffffff;
+  --status-live: #16653e;
+  --status-live-bg: rgba(22, 101, 62, 0.1);
+  --status-virtual: #1d4e7a;
+  --status-virtual-bg: rgba(29, 78, 122, 0.1);
+  --status-soon: #9a3f00;
+  --status-soon-bg: rgba(154, 63, 0, 0.1);
+  --map-ocean: #edeae2;
+  --map-land: #dcd7cc;
+  --map-land-active: #c8431f;
+  --map-stroke: #f6f4ef;
+}
+
+html.dark {
+  --bg: #111110;
+  --surface: #181816;
+  --surface-subtle: #22221f;
+  --border: #2f2e2a;
+  --border-strong: #46443d;
+  --ink: #f3f1ec;
+  --ink-secondary: #b6b0a5;
+  --ink-muted: #989286;
+  --accent: #ea613a;
+  --accent-hover: #f37955;
+  --accent-soft: rgba(234, 97, 58, 0.16);
+  --accent-ink: #111110;
+  --status-live: #58c28a;
+  --status-live-bg: rgba(88, 194, 138, 0.14);
+  --status-virtual: #78b1e6;
+  --status-virtual-bg: rgba(120, 177, 230, 0.14);
+  --status-soon: #f0a462;
+  --status-soon-bg: rgba(240, 164, 98, 0.14);
+  --map-ocean: #151513;
+  --map-land: #282723;
+  --map-land-active: #ea613a;
+  --map-stroke: #111110;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-bricolage), var(--font-dm-sans), sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-plex-mono), ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"],
+  [role="tab"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Smooth panel & drawer choreography matching MOTION 2 */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes fadeBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-panel {
+  animation: panelEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer {
+  animation: drawerSlideIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop {
+  animation: fadeBackdrop 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
