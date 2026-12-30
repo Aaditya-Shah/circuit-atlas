@@ -26,8 +26,8 @@ export function formatEventDateRange(
   if (Number.isNaN(start.getTime())) return startIso;
 
   const opts: Intl.DateTimeFormatOptions = short
-    ? { month: "short", day: "numeric" }
-    : { month: "short", day: "numeric", year: "numeric" };
+    ? { month: "short", day: "numeric", timeZone: "UTC" }
+    : { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" };
 
   if (!endIso) {
     return new Intl.DateTimeFormat("en-US", opts).format(start);
@@ -37,24 +37,39 @@ export function formatEventDateRange(
     return new Intl.DateTimeFormat("en-US", opts).format(start);
   }
 
-  const sameDay = start.toDateString() === end.toDateString();
+  const sameDay =
+    start.getUTCFullYear() === end.getUTCFullYear() &&
+    start.getUTCMonth() === end.getUTCMonth() &&
+    start.getUTCDate() === end.getUTCDate();
   if (sameDay) {
     return new Intl.DateTimeFormat("en-US", opts).format(start);
   }
   const sameMonth =
-    start.getFullYear() === end.getFullYear() &&
-    start.getMonth() === end.getMonth();
+    start.getUTCFullYear() === end.getUTCFullYear() &&
+    start.getUTCMonth() === end.getUTCMonth();
 
   if (sameMonth) {
-    const month = new Intl.DateTimeFormat("en-US", { month: "short" }).format(start);
+    const month = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      timeZone: "UTC",
+    }).format(start);
     return short
-      ? `${month} ${start.getDate()}-${end.getDate()}`
-      : `${month} ${start.getDate()}-${end.getDate()}, ${start.getFullYear()}`;
+      ? `${month} ${start.getUTCDate()}-${end.getUTCDate()}`
+      : `${month} ${start.getUTCDate()}-${end.getUTCDate()}, ${start.getUTCFullYear()}`;
   }
-  const sameYear = start.getFullYear() === end.getFullYear();
+  const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
   if (sameYear && !short) {
-    const s = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(start);
-    const e = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(end);
+    const s = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(start);
+    const e = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(end);
     return `${s} to ${e}`;
   }
   const fmt = new Intl.DateTimeFormat("en-US", opts);

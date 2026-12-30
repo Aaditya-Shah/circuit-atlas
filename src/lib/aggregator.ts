@@ -309,7 +309,9 @@ function parseDevpostPrize(raw?: string): { usd: number | null; display: string 
   const numMatch = cleaned.match(/([0-9][0-9,]*(?:\.[0-9]+)?)/);
   if (!numMatch) return { usd: null, display: cleaned || "See Devpost" };
   const val = parseFloat(numMatch[1].replace(/,/g, ""));
-  if (!Number.isFinite(val) || val <= 0) return { usd: null, display: cleaned };
+  if (!Number.isFinite(val) || val <= 0) {
+    return { usd: null, display: "Non-cash / swag" };
+  }
   if (cleaned.includes("$")) {
     return { usd: Math.round(val), display: `$${Math.round(val).toLocaleString("en-US")}` };
   }
@@ -318,15 +320,40 @@ function parseDevpostPrize(raw?: string): { usd: number | null; display: string 
 
 function parseDevpostStartDate(period?: string): { start: string; end?: string } {
   if (!period) return { start: new Date().toISOString().slice(0, 10) };
-  // Format examples: "Dec 18, 2026 - Mar 11, 2027" or "Jan 05 - 07, 2027"
-  const parts = period.split(/\s*[-–]\s*/);
+  // Format examples:
+  // "Dec 18, 2026 - Mar 11, 2027"
+  // "Dec 01 - 31, 2026"
+  // "Dec 01 - Jan 25, 2027"
+  // "Jan 05 - 07, 2027"
+  // "Dec 01, 2026"
+  const parts = period.split(/\s*[-–]\s*/).map((p) => p.trim());
   if (parts.length === 2) {
-    const endParsed = new Date(parts[1]);
-    let startStr = parts[0];
-    if (!/\d{4}/.test(startStr) && !Number.isNaN(endParsed.getTime())) {
-      startStr = `${startStr}, ${endParsed.getFullYear()}`;
+    const startMonthMatch = parts[0].match(/^([A-Za-z]+)/);
+    let endRaw = parts[1];
+    // Handle "Dec 01 - 31, 2026" -> endRaw becomes "Dec 31, 2026"
+    if (/^\d{1,2}\s*,\s*\d{4}$/.test(endRaw) && startMonthMatch) {
+      endRaw = `${startMonthMatch[1]} ${endRaw}`;
+    } else if (/^\d{1,2}$/.test(endRaw) && startMonthMatch) {
+      endRaw = `${startMonthMatch[1]} ${endRaw}, ${new Date().getUTCFullYear()}`;
     }
-    const startParsed = new Date(startStr);
+    const endParsed = new Date(`${endRaw} UTC`);
+    const endYear = !Number.isNaN(endParsed.getTime())
+      ? endParsed.getUTCFullYear()
+      : new Date().getUTCFullYear();
+    const endMonth = !Number.isNaN(endParsed.getTime()) ? endParsed.getUTCMonth() : 0;
+
+    let startRaw = parts[0];
+    if (!/\b\d{4}\b/.test(startRaw)) {
+      const tentative = new Date(`${startRaw}, ${endYear} UTC`);
+      if (!Number.isNaN(tentative.getTime())) {
+        const year = tentative.getUTCMonth() > endMonth ? endYear - 1 : endYear;
+        startRaw = `${startRaw}, ${year}`;
+      } else {
+        startRaw = `${startRaw}, ${endYear}`;
+      }
+    }
+
+    const startParsed = new Date(`${startRaw} UTC`);
     if (!Number.isNaN(startParsed.getTime())) {
       return {
         start: startParsed.toISOString().slice(0, 10),
@@ -337,7 +364,9 @@ function parseDevpostStartDate(period?: string): { start: string; end?: string }
     }
   }
   const single = new Date(period);
-  if (!Number.isNaN(single.getTime())) return { start: single.toISOString().slice(0, 10) };
+  if (!Number.isNaN(single.getTime()) && single.getUTCFullYear() >= 2024) {
+    return { start: single.toISOString().slice(0, 10) };
+  }
   return { start: new Date().toISOString().slice(0, 10) };
 }
 

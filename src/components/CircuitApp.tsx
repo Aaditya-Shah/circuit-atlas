@@ -107,6 +107,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => new Date(initialData.syncedAt).getTime());
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -118,6 +119,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
 
   // Hydrate persisted state from localStorage
   useEffect(() => {
+    setNowMs(Date.now());
     try {
       const savedTracked = localStorage.getItem(STORAGE_TRACKED);
       if (savedTracked) setTracked(JSON.parse(savedTracked));
@@ -367,10 +369,17 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
 
   const spotlightSide = useMemo(() => {
     if (!showSpotlight || !spotlightEvent) return [];
-    return filteredEvents
-      .filter((e) => e.id !== spotlightEvent.id && e.status === "open")
+    return [...filteredEvents]
+      .filter(
+        (e) =>
+          e.id !== spotlightEvent.id &&
+          e.status === "open" &&
+          getCountdownLabel(e.startDate, e.endDate, nowMs).urgency !== "ended" &&
+          (e.prizePoolUsd || 0) > 0
+      )
+      .sort((a, b) => (b.prizePoolUsd || 0) - (a.prizePoolUsd || 0))
       .slice(0, 2);
-  }, [filteredEvents, spotlightEvent, showSpotlight]);
+  }, [filteredEvents, spotlightEvent, showSpotlight, nowMs]);
 
   const mainFeedEvents = useMemo(() => {
     if (!showSpotlight || !spotlightEvent) return filteredEvents;
@@ -702,7 +711,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
             <button
               type="button"
               onClick={() => setShowSources((v) => !v)}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-mono-num text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-mono-num text-[var(--ink-secondary)] hover:border-[var(--border-strong)] whitespace-nowrap shrink-0"
               title="Inspect live source sync status"
             >
               {summaryStats.liveCount > 0 ? "Live + Directory" : "Verified Directory"}
@@ -710,7 +719,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
           </div>
 
           {/* Primary Nav (desktop) */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="Main views">
+          <nav className="hidden lg:flex items-center gap-1 shrink-0" aria-label="Main views">
             {(
               [
                 { id: "atlas", label: "Atlas", icon: Compass },
@@ -726,7 +735,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
-                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors ${
                     active
                       ? "bg-[var(--ink)] text-[var(--bg)]"
                       : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
@@ -754,10 +763,10 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open command search (Ctrl+K)"
-              className="hidden sm:inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]"
+              className="hidden sm:inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink)] whitespace-nowrap"
             >
               <Search className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Quick jump</span>
+              <span className="hidden xl:inline">Quick jump</span>
               <span className="font-mono-num text-[10px] border border-[var(--border)] rounded px-1 py-0.5">
                 /
               </span>
@@ -785,9 +794,9 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
           </div>
         </div>
 
-        {/* Mobile view nav strip */}
+        {/* Mobile/tablet view nav strip */}
         <nav
-          className="md:hidden flex items-center gap-1 overflow-x-auto px-4 pb-2.5"
+          className="lg:hidden flex items-center gap-1.5 overflow-x-auto px-4 pb-2.5"
           aria-label="Mobile navigation"
         >
           {(
@@ -844,7 +853,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                 ))}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[11px] font-mono-num text-[var(--ink-muted)]">
+                <span className="text-[11px] font-mono-num text-[var(--ink-muted)]" suppressHydrationWarning>
                   Checked {new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </span>
                 <button
@@ -1116,11 +1125,10 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                         <thead>
                           <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)]/50 text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
                             <th className="py-3 px-4 font-semibold">Event</th>
-                            <th className="py-3 px-3 font-semibold">Prize</th>
-                            <th className="py-3 px-3 font-semibold">Location</th>
-                            <th className="py-3 px-3 font-semibold">Dates</th>
-                            <th className="py-3 px-3 font-semibold">Source</th>
-                            <th className="py-3 px-3 font-semibold text-right">Track</th>
+                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Prize</th>
+                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Location</th>
+                            <th className="py-3 px-3 font-semibold whitespace-nowrap">Dates</th>
+                            <th className="py-3 px-3 font-semibold text-right whitespace-nowrap">Track</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)]">
@@ -1131,16 +1139,16 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                 key={ev.id}
                                 className="hover:bg-[var(--surface-subtle)]/40 transition-colors"
                               >
-                                <td className="py-3 px-4 min-w-[230px]">
+                                <td className="py-3 px-4 max-w-[300px]">
                                   <button
                                     type="button"
                                     onClick={() => setSelectedEventId(ev.id)}
-                                    className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug"
+                                    className="text-left font-semibold text-[var(--ink)] hover:text-[var(--accent)] leading-snug line-clamp-2"
                                   >
                                     {ev.title}
                                   </button>
-                                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                                    {CATEGORY_LABELS[ev.category]} · {ev.organizer}
+                                  <p className="text-xs text-[var(--ink-muted)] mt-0.5 truncate">
+                                    {CATEGORY_LABELS[ev.category]} · {ev.organizer} · {ev.sourceLabel}
                                   </p>
                                 </td>
                                 <td className="py-3 px-3 font-mono-num text-xs font-medium whitespace-nowrap text-[var(--ink)]">
@@ -1159,9 +1167,6 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                                 </td>
                                 <td className="py-3 px-3 font-mono-num text-xs whitespace-nowrap text-[var(--ink-secondary)]">
                                   {formatEventDateRange(ev.startDate, ev.endDate, true)}
-                                </td>
-                                <td className="py-3 px-3 text-xs whitespace-nowrap text-[var(--ink-muted)]">
-                                  {ev.sourceLabel}
                                 </td>
                                 <td className="py-3 px-3 text-right whitespace-nowrap">
                                   <button
@@ -1275,7 +1280,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                         {spotlightSide.length > 0 && (
                           <div className="flex flex-col gap-4">
                             {spotlightSide.map((ev) => {
-                              const cd = getCountdownLabel(ev.startDate, ev.endDate);
+                              const cd = getCountdownLabel(ev.startDate, ev.endDate, nowMs);
                               return (
                                 <article
                                   key={ev.id}
@@ -1325,7 +1330,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
                     {/* Clean editorial event grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {mainFeedEvents.map((ev) => {
-                        const cd = getCountdownLabel(ev.startDate, ev.endDate);
+                        const cd = getCountdownLabel(ev.startDate, ev.endDate, nowMs);
                         const saved = tracked[ev.id];
                         const safeUrl = isSafeHttpUrl(ev.url) ? ev.url : "#";
                         return (
@@ -1585,7 +1590,7 @@ export function CircuitApp({ initialData }: CircuitAppProps) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 rounded-lg border border-[var(--border)] bg-[var(--ink)] px-4 py-2.5 text-xs font-medium text-[var(--bg)] shadow-lg animate-panel"
+          className="fixed bottom-5 left-5 z-50 rounded-lg border border-[var(--border)] bg-[var(--ink)] px-4 py-2.5 text-xs font-medium text-[var(--bg)] shadow-lg animate-panel"
         >
           {toast}
         </div>
